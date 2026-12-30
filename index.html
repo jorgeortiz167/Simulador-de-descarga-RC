@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Simulador descarga RC</title>
+  <style>
+    body { font-family: Arial; }
+    input { width: 70px; }
+    canvas { border: 1px solid black; }
+    table, th, td { border: 1px solid black; }
+  </style>
+</head>
+<body>
+  <h2>Descarga de circuito RC</h2>
+  <p>Formula: V(t) = V0 * e^(-t / (R * C))</p>
+
+  <p>
+    V0 (V): <input id="v0" type="number" value="9" onchange="reiniciarTiempo()">
+    R (kΩ): <input id="r" type="number" value="10" onchange="reiniciarTiempo()">
+    C (µF): <input id="c" type="number" value="1000" onchange="reiniciarTiempo()">
+  </p>
+
+  <p>
+    <button onclick="reiniciarTiempo()">Cargar</button>
+    <button onclick="descargar()">Descargar</button>
+    <button onclick="pausar()">Pausar</button>
+    <button onclick="anotar()">Anotar dato</button>
+    <button onclick="reiniciarTodo()">Reiniciar</button>
+  </p>
+
+  <p>Tiempo: <span id="tiempo">0.0</span> s</p>
+  <p>Voltaje: <span id="voltaje">9.00</span> V</p>
+  <p>Estado: <span id="estado">Cargado</span></p>
+
+  <p>V(t) vs t:</p>
+  <canvas id="graficaV" width="350" height="160"></canvas>
+
+  <p>ln(V/V0) vs t:</p>
+  <canvas id="graficaLn" width="350" height="160"></canvas>
+
+  <table>
+    <tr>
+      <th>t (s)</th>
+      <th>V (V)</th>
+      <th>ln(V/V0)</th>
+    </tr>
+  </table>
+
+  <p>tau teorico: <span id="tauTeorico">10.00</span> s</p>
+  <p>tau aproximado: <span id="tauAprox">-</span></p>
+
+  <script>
+    var t = 0;
+    var V = 9;
+    var reloj = null;
+
+    // anotar los datos en tabla
+    var tiempos = [];
+    var voltajes = [];
+    var logaritmos = [];
+
+    function leerV0() {
+      return Number(document.getElementById("v0").value);
+    }
+
+    // pasar ohmios y faradios con la formula tau = R * C
+    function calcularTau() {
+      var R = Number(document.getElementById("r").value) * 1000;
+      var C = Number(document.getElementById("c").value) / 1000000;
+      return R * C;
+    }
+
+    function mostrar() {
+      document.getElementById("tiempo").innerHTML = t.toFixed(1);
+      document.getElementById("voltaje").innerHTML = V.toFixed(2);
+      document.getElementById("tauTeorico").innerHTML = calcularTau().toFixed(2);
+      dibujar();
+    }
+
+    function reiniciarTiempo() {
+      clearInterval(reloj);
+      reloj = null;
+      t = 0;
+      V = leerV0();
+      document.getElementById("estado").innerHTML = "Cargado";
+      mostrar();
+    }
+
+    function descargar() {
+      if (reloj != null) {
+        return;
+      }
+      if (V == 0) {
+        t = 0;
+        V = leerV0();
+      }
+      document.getElementById("estado").innerHTML = "Descargando";
+      reloj = setInterval(avanzar, 100);
+    }
+
+    function avanzar() {
+      t = t + 0.1;
+      V = leerV0() * Math.exp(-t / calcularTau());
+
+      if (V < 0.01) {
+        V = 0;
+        clearInterval(reloj);
+        reloj = null;
+        document.getElementById("estado").innerHTML = "Descargado";
+      }
+      mostrar();
+    }
+
+    // funcion de pausa, debo dar click en *descargar* para reanudar
+    function pausar() {
+      if (reloj != null) {
+        clearInterval(reloj);
+        reloj = null;
+        document.getElementById("estado").innerHTML = "Pausado";
+      }
+    }
+
+    function anotar() {
+      if (V <= 0) {
+        alert("El voltaje es 0, no se puede calcular el ln");
+        return;
+      }
+
+      var ln = Math.log(V / leerV0());
+      tiempos.push(t);
+      voltajes.push(V);
+      logaritmos.push(ln);
+
+      var tabla = document.querySelector("table");
+      var fila = tabla.insertRow();
+      fila.insertCell().innerHTML = t.toFixed(1);
+      fila.insertCell().innerHTML = V.toFixed(2);
+      fila.insertCell().innerHTML = ln.toFixed(3);
+
+      calcularTauAprox();
+      dibujar();
+    }
+
+    // pendiente entre el primer y el ultimo dato: tau = -1 / pendiente
+    function calcularTauAprox() {
+      var ultimo = tiempos.length - 1;
+      if (ultimo > 0 && tiempos[ultimo] > tiempos[0]) {
+        var pendiente = (logaritmos[ultimo] - logaritmos[0]) / (tiempos[ultimo] - tiempos[0]);
+        var tau = -1 / pendiente;
+        document.getElementById("tauAprox").innerHTML = tau.toFixed(2) + " s";
+      }
+    }
+
+    function reiniciarTodo() {
+      tiempos = [];
+      voltajes = [];
+      logaritmos = [];
+
+      // borrar las filas menos la de los titulos
+      var tabla = document.querySelector("table");
+      while (tabla.rows.length > 1) {
+        tabla.deleteRow(1);
+      }
+      document.getElementById("tauAprox").innerHTML = "-";
+      reiniciarTiempo();
+    }
+
+    function dibujar() {
+      var V0 = leerV0();
+      var tau = calcularTau();
+
+      // el eje de tiempo dura minimo 30 s
+      var tMax = 30;
+      if (t > 30) {
+        tMax = t;
+      }
+
+      // valores para la grafica de voltaje NOTA: abajo es 0 V, arriba es V0
+      var g1 = document.getElementById("graficaV").getContext("2d");
+      g1.clearRect(0, 0, 350, 160);
+      g1.beginPath();
+      g1.moveTo(0, 10);
+      for (var x = 0; x <= 350; x++) {
+        var tiempo = x / 350 * tMax;
+        var voltaje = V0 * Math.exp(-tiempo / tau);
+        g1.lineTo(x, 150 - voltaje / V0 * 140);
+      }
+      g1.stroke();
+
+      // valores para la grafica de ln NOTA: arriba es 0, abajo es -10
+      var g2 = document.getElementById("graficaLn").getContext("2d");
+      g2.clearRect(0, 0, 350, 160);
+      g2.beginPath();
+      g2.moveTo(0, 10);
+      g2.lineTo(350, 10 + tMax / tau * 14);
+      g2.stroke();
+
+      // anotar los puntos en la grafica
+      for (var i = 0; i < tiempos.length; i++) {
+        var px = tiempos[i] / tMax * 350;
+        g1.fillRect(px - 2, 150 - voltajes[i] / V0 * 140 - 2, 5, 5);
+        g2.fillRect(px - 2, 10 - logaritmos[i] * 14 - 2, 5, 5);
+      }
+    }
+
+    mostrar();
+  </script>
+</body>
+</html>
